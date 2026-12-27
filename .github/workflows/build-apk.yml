@@ -1543,6 +1543,28 @@ jobs:
           self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET'||new URL(r.url).origin!==location.origin)return;
             e.respondWith((async()=>{const c=await caches.open(C),k=r.mode==='navigate'?'/':r;try{const a=await Promise.race([fetch(r,{cache:'no-cache'}),new Promise((_,n)=>setTimeout(n,6000))]);if(a.ok)c.put(k,a.clone());return a;}catch(x){return(await c.match(k))||Response.error();}})());});
           MM_ENDE
+      - name: Datei loader.txt
+        run: |
+          mkdir -p $(dirname loader.txt)
+          cat > loader.txt <<'MM_ENDE'
+          <!DOCTYPE html>
+          <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover"><title>Dropfolk</title>
+          <link rel="icon" type="image/png" href="__RAW__/icon-64.png"><link rel="apple-touch-icon" href="__RAW__/icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Dropfolk"><meta name="theme-color" content="#1c4f58">
+          <style>html,body{height:100%;margin:0;background:#1c4f58;color:#fff;font:600 19px sans-serif}body{display:grid;place-items:center}</style></head><body><p>Dropfolk wird geladen</p>
+          <script type="text/plain" id="app">__APP__</script>
+          <script>
+          // Diese Datei nur einmal hochladen. Sie holt bei jedem Start die neueste Fassung aus dem GitHub-Repository.
+          (async()=>{const RAW='__RAW__',KEY='/dropfolk-app',gut=t=>typeof t==='string'&&t.length>100000&&t.includes('<title>Dropfolk</title>')&&t.trimEnd().endsWith('</html>');
+          let html='',lager=null;try{lager=await caches.open('dropfolk-app');}catch(e){}
+          try{const c=new AbortController(),z=setTimeout(()=>c.abort(),7000),r=await fetch(RAW+'/index.html?t='+Date.now(),{cache:'no-store',signal:c.signal});if(r.ok){const t=await r.text();if(gut(t)){html=t;if(lager)lager.put(KEY,new Response(t)).catch(()=>{});}}clearTimeout(z);}catch(e){}
+          if(!html&&lager)try{const a=await lager.match(KEY),t=a&&await a.text();if(gut(t))html=t;}catch(e){}
+          if(!html)try{const b=Uint8Array.from(atob(document.getElementById('app').textContent.trim()),c=>c.charCodeAt(0));html=await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate'))).text();}catch(e){}
+          if(!html){document.querySelector('p').textContent='Keine Verbindung. Bitte später noch einmal öffnen.';return;}
+          const m=URL.createObjectURL(new Blob([JSON.stringify({name:'Dropfolk',short_name:'Dropfolk',start_url:location.origin+'/',scope:location.origin+'/',display:'standalone',background_color:'#1c4f58',theme_color:'#1c4f58',icons:[{src:RAW+'/icon-180.png',sizes:'180x180',type:'image/png'},{src:RAW+'/icon-512.jpg',sizes:'512x512',type:'image/jpeg'}]})],{type:'application/manifest+json'}));
+          html=html.replace('href="icon-64.png"','href="'+RAW+'/icon-64.png"').replace('href="icon-180.png"','href="'+RAW+'/icon-180.png"').replace('href="manifest.webmanifest"','href="'+m+'"');
+          document.open();document.write(html);document.close();})();
+          </script></body></html>
+          MM_ENDE
       - name: Datei icon-64.png Teil 1
         run: |
           cat >> teil.b64 <<'MM_ENDE'
@@ -2014,6 +2036,15 @@ jobs:
             git pull --rebase
             git push
           fi
+      - name: index.html fuer Netlify (nur einmal hochladen)
+        run: |
+          python3 - <<'MM_PY'
+          import base64,os,zlib
+          app=open('web/index.html','rb').read()
+          raw='https://raw.githubusercontent.com/'+os.environ['GITHUB_REPOSITORY']+'/'+os.environ['GITHUB_REF_NAME']+'/web'
+          s=open('loader.txt',encoding='utf8').read().replace('__RAW__',raw).replace('__APP__',base64.b64encode(zlib.compress(app,9)).decode())
+          open('index.html','w',encoding='utf8').write(s)
+          MM_PY
       - name: APK bauen
         run: |
           cd app
@@ -2023,5 +2054,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v1.0.${GITHUB_RUN_NUMBER}" Dropfolk.apk --target "$GITHUB_SHA" --latest --title "Dropfolk 1.0.${GITHUB_RUN_NUMBER}" --notes "Dropfolk.apk antippen, herunterladen und installieren. Ab Android 8." \
-            || gh release upload "v1.0.${GITHUB_RUN_NUMBER}" Dropfolk.apk --clobber
+          gh release create "v1.0.${GITHUB_RUN_NUMBER}" Dropfolk.apk index.html --target "$GITHUB_SHA" --latest --title "Dropfolk 1.0.${GITHUB_RUN_NUMBER}" --notes "Dropfolk.apk antippen, herunterladen und installieren (ab Android 8). index.html nur einmal auf Netlify hochladen, sie aktualisiert sich danach selbst." \
+            || gh release upload "v1.0.${GITHUB_RUN_NUMBER}" Dropfolk.apk index.html --clobber
