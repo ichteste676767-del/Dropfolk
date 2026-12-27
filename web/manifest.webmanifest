@@ -1,0 +1,31 @@
+{
+ "name": "Dropfolk",
+ "short_name": "Dropfolk",
+ "description": "Murmel-Rennen gegen andere: rollen, springen, eigene Strecken bauen",
+ "lang": "de",
+ "start_url": "/",
+ "scope": "/",
+ "display": "standalone",
+ "orientation": "any",
+ "background_color": "#1c4f58",
+ "theme_color": "#1c4f58",
+ "icons": [
+  {
+   "src": "icon-180.png",
+   "sizes": "180x180",
+   "type": "image/png"
+  },
+  {
+   "src": "icon-512.jpg",
+   "sizes": "512x512",
+   "type": "image/jpeg",
+   "purpose": "any"
+  },
+  {
+   "src": "icon-512.jpg",
+   "sizes": "512x512",
+   "type": "image/jpeg",
+   "purpose": "maskable"
+  }
+ ]
+}
