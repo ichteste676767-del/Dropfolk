@@ -190,6 +190,10 @@ const Snd={on:true,ctx:null,roll:null,
   boing(){this.tone(170,.4,.32,'triangle',430);this.tone(340,.12,.2,'sine',700);},
   bell(n){const f=this.note(n+10);this.tone(f,.3,.7);this.tone(f*2.76,.1,.4);},
   shatter(){for(let i=0;i<9;i++)setTimeout(()=>{this.tone(2200+rnd(3800),.16,.12+rnd(.2));this.hiss(5200+rnd(2500),.22,.06,1.5);},i*22+rnd(20));this.hiss(3500,.8,.2,.5,1200);},
+  // Klingt wie ein Vibrationsmotor: tiefes Brummen, genau so lang und stark wie die echte Vibration wäre
+  motor(ms,amp){const x=this.ctx;if(!x||!this.on||x.state!=='running')return;const n=x.currentTime;if(n<(this.mb||0)&&amp<190)return;const d=clamp(ms/1000*1.5,.035,.3),v=clamp(amp/255,.12,1);this.mb=n+d*.8;
+    const g=x.createGain(),f=x.createBiquadFilter();f.type='lowpass';f.frequency.value=430+v*260;f.Q.value=2.2;f.connect(g);g.connect(this.out);g.gain.setValueAtTime(0,n);g.gain.linearRampToValueAtTime(.42*v,n+.006);g.gain.setValueAtTime(.42*v,n+d*.7);g.gain.linearRampToValueAtTime(0,n+d+.03);
+    for(const[h,t,k]of[[152,'sawtooth',.6],[157,'square',.32],[76,'sine',.9]]){const o=x.createOscillator(),q=x.createGain();o.type=t;o.frequency.setValueAtTime(h*.8,n);o.frequency.linearRampToValueAtTime(h*(.95+v*.12),n+.025);o.frequency.linearRampToValueAtTime(h*.75,n+d+.03);q.gain.value=k;o.connect(q);q.connect(f);o.start(n);o.stop(n+d+.04);}},
   jump(){this.tone(240,.2,.14,'sine',520);this.hiss(1200,.12,.05);},
   // Marimba-Groove, wird mit jeder Etappe dichter
   world:0,music(lvl,w){if(w!==undefined)this.world=w;this.lvl=lvl;if(!lvl||!this.ctx||this.mt)return;this.st=0;this.nx=this.ctx.currentTime+.05;this.mt=setInterval(()=>{const x=this.ctx;if(!this.lvl){clearInterval(this.mt);this.mt=0;return;}if(x.state!=='running'||!this.on){this.nx=x.currentTime+.05;return;}while(this.nx<x.currentTime+.16){this.step(this.st++,this.nx);this.nx+=60/[112,128,122,104][this.world]/4;}},50);},
@@ -201,8 +205,23 @@ const Snd={on:true,ctx:null,roll:null,
 };
 /* Vibration: in der App mit echter Stärke, im Browser so gut es geht */
 let VIB=2;const NAT=()=>window.Android&&Android.pulse;
-function hap(ms,amp=160){if(!VIB)return;const a=clamp(Math.round(amp*(VIB>1?1:.5)),1,255);try{if(NAT())Android.pulse(Math.round(ms),a);else if(navigator.vibrate&&amp>45)navigator.vibrate(Math.round(ms));}catch(e){}}
-function haps(list){if(!VIB)return;try{if(NAT())Android.pattern(list.map(p=>Math.round(p[0])).join(),list.map(p=>Math.round(p[1]*(VIB>1?1:.5))).join());else if(navigator.vibrate)navigator.vibrate(list.map(p=>Math.round(p[0])));}catch(e){}}
+const IPH=/iPhone|iPod/.test(navigator.userAgent),IPAD=/iPad/.test(navigator.userAgent)||/Mac/.test(navigator.platform||'')&&navigator.maxTouchPoints>1;
+// Art der Rückmeldung: App, Browser mit Motor, iPhone über den Schalter-Trick, sonst Bass
+const HMODE=()=>NAT()?'app':navigator.vibrate&&!IPH&&!IPAD?'web':IPH?'iph':'bass';
+let hSwitch=null,hLast=0,hBusy=0;
+function iTick(){const n=performance.now();if(n-hLast<45)return;hLast=n;if(!hSwitch){hSwitch=document.createElement('label');hSwitch.setAttribute('aria-hidden','true');hSwitch.style.display='none';const i=document.createElement('input');i.type='checkbox';i.setAttribute('switch','');hSwitch.append(i);document.head.append(hSwitch);}hSwitch.click();}
+function pulse1(ms,amp){const m=HMODE(),k=VIB>1?1:.55,n=performance.now();
+  if(m==='app')return Android.pulse(Math.round(ms),clamp(Math.round(amp*k),1,255));
+  if(amp<45)return;
+  // Browser kennen keine Stärke: stark heißt hier länger. Rollen darf große Stöße nicht abbrechen
+  if(m==='web'){const d=Math.round(clamp(ms*(.55+amp/210),11,130)*k);if(n<hBusy&&d<hBusy-n)return;hBusy=n+d;navigator.vibrate(d);}
+  else if(m==='iph'){if(amp>=100)iTick();if(amp>=70)Snd.motor(ms,amp*k*.55);}
+  else if(amp>=70)Snd.motor(ms,amp*k);}
+function hap(ms,amp=160){if(VIB)try{pulse1(ms,amp);}catch(e){}}
+function haps(list){if(!VIB)return;try{const m=HMODE(),k=VIB>1?1:.55;
+  if(m==='app')return Android.pattern(list.map(p=>Math.round(p[0])).join(),list.map(p=>Math.round(p[1]*k)).join());
+  if(m==='web'){const a=[];let on=true;for(const[t,p]of list){const w=p>0;if(w!==on)a.push(0),on=w;a.push(Math.round(w?clamp(t*(.55+p/210),11,150)*k:t));on=!on;}hBusy=performance.now()+a.reduce((x,y)=>x+y,0);navigator.vibrate(a);return;}
+  let t=0;for(const[d,p]of list){if(p>0){const q=p,w=d;setTimeout(()=>{if(VIB)pulse1(w,q);},t);}t+=d;}}catch(e){}}
 const buzz=p=>Array.isArray(p)?haps(p.map((t,i)=>[t,i%2?0:200])):hap(p,110);
 
 /* ===== Physik ===== */
@@ -875,7 +894,7 @@ const Run={
       const v=Math.hypot(m.vx,m.vy);if(v<16&&!m.held&&it.type!=='end')this.still+=dt;else if(v>60)this.still=Math.max(0,this.still-dt*2);
       if(ly<-90&&this.cur>1&&!(m.flip>0)){m.vy=Math.max(m.vy,0);m.y=it.y-80;}
       if(it.cr)this.creature(it,dt,ly);if(it.tut)this.teach(it,ly);
-      Snd.roller(v,m.ground>0);if(m.ground>0&&v>50){this.roll+=v*dt;if(this.roll>(NAT()&&Android.fine()?24:150)){this.roll=0;hap(4,28+v/9);}}
+      Snd.roller(v,m.ground>0);if(m.ground>0&&v>50){this.roll+=v*dt;if(this.roll>(NAT()&&Android.fine()?24:HMODE()==='web'?74:150)){this.roll=0;hap(4,HMODE()==='web'?46+v/9:28+v/9);}}
       if(m.held&&(this.tick2=(this.tick2||0)+dt)>.3){this.tick2=0;hap(6,90);}m.trail.push(m.x,m.y);if(m.trail.length>28)m.trail.splice(0,2);}
     }else{Snd.roller(0,false);if(this.done&&!this.wait){m.y-=it.y;const h=sd/4;for(let k=0;k<4;k++){stepSim(it.S,h);stepMarble(m,it.S,h,{quiet:1});}m.y+=it.y;}}
     if(this.done&&this.done<5){this.done+=dt;if(this.done>1.5){this.done=9;this.finish();}}
@@ -1117,7 +1136,7 @@ const MAILT={stamp1:['findet','stark'],stamp2:['findet','schön'],stamp3:['finde
 function meSheet(){if(!U.name)return askName(()=>meSheet());
   const S=sheet(U.name,`<div class="sum"><p><b>${U.metres}</b> Meter</p><p><b>${U.beads}</b> Perlen</p><p><b>${Object.values(U.cr).reduce((a,b)=>a+b,0)}</b> Kronen</p></div><p class="sub" id="oN">Verbinde mit der großen Bahn …</p><button class="b red" id="mCl">Meine Clips ansehen</button><h3>Post</h3><div class="mail" id="mL"><p class="sub">Noch nichts. Likes, Kommentare und Stempel landen hier.</p></div><h3>Meine Strecken</h3><div class="mine" id="mM"></div><h3>Meine Murmel</h3><div id="mK"></div><h3>Zu einer Strecke springen</h3><form class="row"><input id="mN" inputmode="numeric" placeholder="Nummer" aria-label="Nummer"><button class="b">Hin da</button></form><h3>Einstellungen</h3><button class="b" id="mT"></button><p class="sub" id="mTx"></p><div class="row"><button class="b" id="mS"></button><button class="b" id="mV"></button></div><button class="b" id="mC"></button><p class="sub">Im Kindermodus gibt es nur die eingebauten Level, eigene Clips und Computergegner. Nichts wird gesendet oder von anderen geladen.</p><button class="lk" id="mD">Konto und alles von mir löschen</button>`,{c:2,nav:1,onclose(){if(scene===Home)homeUI();else if(scene===Clips||scene===Worlds)showNav(scene===Clips?'clips':'worlds');}});
   showNav('me');$('#mCl').onclick=()=>{if(!U.clips.length)return toast('Schaff zuerst ein Level');S.close();Clips.open({own:1});};marblePick($('#mK'),m=>{U.marble=[...m];save();clearTimeout(meSheet.t);meSheet.t=setTimeout(()=>quiet(auth('marble',{p_marble:U.marble})),700);});
-  const tog=()=>{$('#mS').textContent='Ton '+(U.snd?'an':'aus');$('#mV').textContent='Vibration '+['aus','leicht','stark'][U.vib];$('#mT').textContent='Steuerung einrichten';$('#mTx').textContent=U.ctl==='tap'?'Du steuerst mit Feldern auf dem Bildschirm. Größe und Platz kannst du selbst verschieben.':'Du steuerst mit Knöpfen. Größe und Platz kannst du selbst verschieben.';$('#mC').textContent='Kindermodus '+(U.kid?'an':'aus');};tog();$('#mS').onclick=()=>{U.snd=!U.snd;Snd.set(U.snd);save();tog();};$('#mV').onclick=()=>{U.vib=VIB=(U.vib+1)%3;save();tog();haps([[30,220],[40,0],[30,220]]);};$('#mT').onclick=setupUI;$('#mC').onclick=()=>{U.kid=U.kid?0:1;save();tog();toast(U.kid?'Nur eingebaute Level, nichts wird gesendet':'Strecken von allen sind wieder dabei');};
+  const tog=()=>{$('#mS').textContent='Ton '+(U.snd?'an':'aus');$('#mV').textContent=(HMODE()==='bass'?'Vibrationston ':'Vibration ')+['aus','leicht','stark'][U.vib];$('#mT').textContent='Steuerung einrichten';$('#mTx').textContent=U.ctl==='tap'?'Du steuerst mit Feldern auf dem Bildschirm. Größe und Platz kannst du selbst verschieben.':'Du steuerst mit Knöpfen. Größe und Platz kannst du selbst verschieben.';$('#mC').textContent='Kindermodus '+(U.kid?'an':'aus');};tog();$('#mS').onclick=()=>{U.snd=!U.snd;Snd.set(U.snd);save();tog();};$('#mV').onclick=()=>{U.vib=VIB=(U.vib+1)%3;save();tog();haps([[30,220],[40,0],[30,220]]);};$('#mT').onclick=setupUI;$('#mC').onclick=()=>{U.kid=U.kid?0:1;save();tog();toast(U.kid?'Nur eingebaute Level, nichts wird gesendet':'Strecken von allen sind wieder dabei');};
   $('.row',S.e).onsubmit=e=>{e.preventDefault();const n=parseInt($('#mN').value,10);if(n>0){S.close();Run.community({p_no:n});}};
   const mine=(l,on)=>{const b=$('#mM');if(!b)return;b.innerHTML=l.length?'':'<p class="sub">Du hast noch nichts gebaut.</p>';l.forEach(p=>{const d=cleanPiece(p.data||p),e=el(`<figure><div></div><figcaption>${esc(d.t)}<small>${p.no?(p.hidden?'ausgeblendet':`Nr. ${p.no}, ${p.rolls} ${p.rolls===1?'Murmel':'Murmeln'}`):'wartet'}</small></figcaption></figure>`);$('div',e).append(thumb(d,96));if(p.no)e.onclick=()=>{const Q=sheet(d.t,`<p>Nr. ${p.no}. ${p.rolls===1?'Eine Murmel ist':p.rolls+' Murmeln sind'} durchgerollt.</p><p class="sub">${STAMP.map((s,i)=>`${p.stamps[i]}-mal ${s}`).join(', ')}</p><button class="b red" id="qP">Spielen</button><button class="b" id="qS">Freunden schicken</button><button class="b" id="qD">Strecke löschen</button>`,{c:d.c});$('#qP').onclick=()=>{closeAll();Run.community({p_no:p.no});};$('#qS').onclick=()=>share(`Schaffst du meine Strecke Nr. ${p.no} „${d.t}“ auf Dropfolk?`);$('#qD').onclick=async()=>{try{await auth('unpublish',{p_piece:p.id});Q.close();e.remove();}catch(x){toast(ERR.netz);}};};b.append(e);});};mine(U.wait,false);
   sync().then(()=>auth('me')).then(j=>{if(!$('#oN'))return;$('#oN').textContent='Verbunden mit der großen Bahn.';mine(j.pieces);const L=$('#mL');if(j.mail.length){L.innerHTML='';for(const m of j.mail){const t=MAILT[m.kind],s=t?`${t[0]} „${m.info}“ ${t[1]}`:m.kind==='like'?`gefällt dein Clip zu ${LV(m.info)?'Level '+LV(m.info).no:'einer Strecke'}`:m.kind==='comment'?`schreibt: ${m.info}`:m.kind==='five'?`hat ${m.info} abgeklatscht`:m.kind==='prank'?`wurde von ${m.info} erwischt`:`ist auf „${m.info}“ reingefallen`;L.append(el(`<p ${m.id>U.seenMail?'class="new"':''}><b>${esc(m.who)}</b> ${esc(s)}</p>`));}U.seenMail=j.mail[0].id;badge=0;save();}}).catch(e=>{if($('#oN'))$('#oN').textContent=(ERR[e]||ERR.netz)+' Du kannst trotzdem rollen und bauen.';});
